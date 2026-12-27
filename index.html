@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lector La Estrellita</title>
+<style>
+body{font-family:Verdana,sans-serif;margin:0;padding:12px;background:#14213d;color:#fff;text-align:center}
+h1{font-size:19px;margin:6px}h1 b{color:#ffc93c}
+input,button{box-sizing:border-box;width:100%;font-size:18px;padding:13px;margin:5px 0;border:0;border-radius:8px}
+button{background:#ffc93c;color:#14213d;font-weight:bold}
+video{width:100%;max-height:45vh;object-fit:cover;border-radius:10px;background:#000}
+#msg{font-size:20px;font-weight:bold;padding:14px;border-radius:8px;margin:8px 0;background:#fff;color:#14213d}
+[hidden]{display:none!important}
+</style></head><body>
+<h1><b>★</b> Lector de salidas</h1>
+<input id="quien" placeholder="Tu nombre">
+<input id="clave" type="password" placeholder="Clave" autocapitalize="off" autocorrect="off">
+<label style="display:block"><input type="checkbox" style="width:auto" onchange="document.getElementById('clave').type=this.checked?'text':'password'"> Ver clave</label>
+<button id="ir">Empezar a escanear</button>
+<video id="v" playsinline muted hidden></video>
+<div id="msg" role="status">Listo para empezar</div>
+<button id="undo" hidden>Deshacer la última salida</button>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+var URL_APP='https://script.google.com/macros/s/AKfycbxkjqPr7YfzDuQlaoR-kTAGJQphl_l3lCNKUeQt-4S19vPKap7Q-_zctm9NIDXPR0Pilw/exec';
+var $=function(i){return document.getElementById(i)};
+var ocupado=false,visto='',cuando=0,ultimo='',lienzo=document.createElement('canvas');
+try{$('quien').value=localStorage.getItem('quien')||'';$('clave').value=localStorage.getItem('clave')||''}catch(e){}
+function msg(t,color){$('msg').textContent=t;$('msg').style.background=color;$('msg').style.color='#fff'}
+function enviar(datos,listo){
+  ocupado=true;msg('Procesando…','#555');
+  datos.clave=$('clave').value;datos.usuario=$('quien').value.trim();
+  fetch(URL_APP,{method:'POST',body:JSON.stringify(datos)})
+    .then(function(r){return r.json()})
+    .then(function(r){msg(r.texto,r.ok?'#0a6b2d':'#b00020');listo(r)})
+    .catch(function(){msg('Sin respuesta. Revisá en STOCK antes de repetir.','#b00020');visto=''})
+    .finally(function(){ocupado=false});
+}
+function mirar(){
+  var v=$('v');
+  if(!ocupado&&v.videoWidth){
+    var e=Math.min(1,800/v.videoWidth);
+    lienzo.width=v.videoWidth*e;lienzo.height=v.videoHeight*e;
+    var x=lienzo.getContext('2d',{willReadFrequently:true});
+    x.drawImage(v,0,0,lienzo.width,lienzo.height);
+    var q=jsQR(x.getImageData(0,0,lienzo.width,lienzo.height).data,lienzo.width,lienzo.height);
+    if(q&&q.data){
+      if(q.data!==visto){
+        visto=q.data;
+        enviar({codigo:q.data},function(r){if(r.ok){ultimo=r.codigo;$('undo').hidden=false}});
+      }
+      cuando=Date.now();
+    }else if(Date.now()-cuando>3000)visto='';
+  }
+  setTimeout(mirar,150);
+}
+$('ir').onclick=function(){
+  if(!$('quien').value.trim()||!$('clave').value)return msg('Poné tu nombre y la clave','#b00020');
+  try{localStorage.setItem('quien',$('quien').value);localStorage.setItem('clave',$('clave').value)}catch(e){}
+  navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}).then(function(s){
+    $('v').srcObject=s;$('v').hidden=false;$('ir').hidden=true;$('v').play();
+    msg('Apuntá al QR','#555');mirar();
+  }).catch(function(){msg('Permití el uso de la cámara en el navegador','#b00020')});
+};
+$('undo').onclick=function(){enviar({deshacer:true,codigo:ultimo},function(r){if(r.ok)$('undo').hidden=true})};
+</script></body></html>
