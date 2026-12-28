@@ -10,6 +10,9 @@ input,select,button{box-sizing:border-box;width:100%;font-size:18px;padding:13px
 button{background:#ffc93c;color:#14213d;font-weight:bold}
 video{width:100%;max-height:45vh;object-fit:cover;border-radius:10px;background:#000}
 #msg{font-size:20px;font-weight:bold;padding:14px;border-radius:8px;margin:8px 0;background:#fff;color:#14213d}
+ul{list-style:none;padding:0;margin:0}li{display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;background:#fff;color:#14213d;border-radius:8px;padding:4px 10px;margin:4px 0}
+li button{width:auto;margin:0;background:#b00020;color:#fff;padding:8px 14px}
+#ok{background:#1e9e50;color:#fff;font-size:22px;padding:18px}
 [hidden]{display:none!important}
 </style></head><body>
 <h1><b>★</b> Estrellita salida</h1>
@@ -21,22 +24,46 @@ video{width:100%;max-height:45vh;object-fit:cover;border-radius:10px;background:
 <button id="ir">Empezar a escanear</button>
 <video id="v" playsinline muted hidden></video>
 <div id="msg" role="status">Listo para empezar</div>
-<button id="undo" hidden>Deshacer la última salida</button>
+<div id="lote" hidden>
+<h2 id="total"></h2>
+<ul id="lista"></ul>
+<input id="venta" placeholder="Número de venta" autocomplete="off">
+<button id="ok">CONFIRMAR</button>
+</div>
+<button id="undo" hidden>Anular la venta que acabo de confirmar</button>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
 <script>
 var URL_APP='https://script.google.com/macros/s/AKfycbxkjqPr7YfzDuQlaoR-kTAGJQphl_l3lCNKUeQt-4S19vPKap7Q-_zctm9NIDXPR0Pilw/exec';
 var $=function(i){return document.getElementById(i)};
-var ocupado=false,visto='',cuando=0,ultimo='',lienzo=document.createElement('canvas');
+var ocupado=false,visto='',cuando=0,lienzo=document.createElement('canvas');
 try{$('quien').value=localStorage.getItem('quien')||'';$('clave').value=localStorage.getItem('clave')||'';$('local').value=localStorage.getItem('local')||''}catch(e){}
 function msg(t,color){$('msg').textContent=t;$('msg').style.background=color;$('msg').style.color='#fff'}
 function enviar(datos,listo){
   ocupado=true;msg('Procesando…','#555');
-  datos.clave=$('clave').value;datos.usuario=$('quien').value.trim();
+  datos.clave=$('clave').value;datos.usuario=$('quien').value.trim();datos.local=$('local').value;datos.pase=$('modo').value==='pase';
   fetch(URL_APP,{method:'POST',body:JSON.stringify(datos)})
     .then(function(r){return r.json()})
     .then(function(r){msg(r.texto,r.ok?'#0a6b2d':'#b00020');listo(r)})
     .catch(function(){msg('Sin respuesta. Revisá en STOCK antes de repetir.','#b00020');visto=''})
     .finally(function(){ocupado=false});
+}
+// La lista queda guardada en el celular por si se cierra la página
+var lote=[],anterior=null;
+try{lote=JSON.parse(localStorage.getItem('lote')||'[]')}catch(e){}
+function pintar(){
+  try{localStorage.setItem('lote',JSON.stringify(lote))}catch(e){}
+  var pase=$('modo').value==='pase';
+  $('lote').hidden=!lote.length;
+  $('total').textContent=lote.length+(lote.length===1?' rollo':' rollos')+' en la lista';
+  $('venta').hidden=pase;
+  $('ok').textContent=pase?'CONFIRMAR RECEPCIÓN':'CONFIRMAR SALIDA';
+  $('lista').innerHTML='';
+  lote.forEach(function(p,i){
+    var li=document.createElement('li'),t=document.createElement('span'),x=document.createElement('button');
+    t.textContent=p.detalle+' · '+p.codigo;x.textContent='Quitar';
+    x.onclick=function(){if(ocupado)return;lote.splice(i,1);pintar();msg('Quitado de la lista','#555')};
+    li.append(t,x);$('lista').prepend(li);
+  });
 }
 function mirar(){
   var v=$('v');
@@ -49,7 +76,9 @@ function mirar(){
     if(q&&q.data){
       if(q.data!==visto){
         visto=q.data;
-        enviar({codigo:q.data,local:$('local').value,pase:$('modo').value==='pase'},function(r){$('undo').hidden=!(r.ok&&r.codigo);if(r.ok&&r.codigo)ultimo=r.codigo});
+        var c=q.data.trim().toUpperCase();
+        if(lote.some(function(p){return p.codigo===c}))msg('Ese rollo ya está en la lista','#8a6100');
+        else enviar({accion:'revisar',codigo:c},function(r){if(r.ok){lote.push({codigo:r.codigo,detalle:r.detalle});$('undo').hidden=true;pintar()}});
       }
       cuando=Date.now();
     }else if(Date.now()-cuando>3000)visto='';
@@ -65,7 +94,25 @@ $('ir').onclick=function(){
     msg('Apuntá al QR','#555');mirar();
   }).catch(function(){msg('Permití el uso de la cámara en el navegador','#b00020')});
 };
-$('local').onchange=function(){try{localStorage.setItem('local',this.value)}catch(e){}visto='';if(!this.value)msg('Elegí en qué local estás','#b00020')};
-$('modo').onchange=function(){visto='';$('undo').hidden=true;msg(this.value==='pase'?'Escaneá los rollos que LLEGAN a este local':'Apuntá al QR','#555')};
-$('undo').onclick=function(){enviar({deshacer:true,codigo:ultimo},function(r){if(r.ok)$('undo').hidden=true})};
+function vaciar(){lote=[];visto='';pintar()}
+$('local').onchange=function(){try{localStorage.setItem('local',this.value)}catch(e){}vaciar();msg(this.value?'Apuntá al QR':'Elegí en qué local estás','#555')};
+$('modo').onchange=function(){vaciar();$('undo').hidden=true;msg(this.value==='pase'?'Escaneá los rollos que LLEGAN a este local':'Apuntá al QR','#555')};
+$('ok').onclick=function(){
+  if(ocupado)return;
+  if(!$('quien').value.trim()||!$('clave').value||!$('local').value)return msg('Completá nombre, clave y local','#b00020');
+  var pase=$('modo').value==='pase',venta=$('venta').value.trim();
+  if(!pase&&!venta)return msg('Escribí el número de venta','#b00020');
+  var codigos=lote.map(function(p){return p.codigo});
+  enviar({accion:'confirmar',codigos:codigos,venta:venta},function(r){
+    if(!r.ok)return;
+    anterior=pase?null:{codigos:codigos,venta:venta};
+    $('undo').hidden=!anterior;$('venta').value='';
+    visto=codigos[codigos.length-1];lote=[];pintar();
+  });
+};
+$('undo').onclick=function(){
+  if(ocupado||!anterior||!confirm('¿Anular la venta '+anterior.venta+'? Los rollos vuelven al stock.'))return;
+  enviar({accion:'anular',codigos:anterior.codigos,venta:anterior.venta},function(r){if(r.ok)$('undo').hidden=true});
+};
+pintar();
 </script></body></html>
